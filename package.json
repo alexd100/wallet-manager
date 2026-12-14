@@ -1,0 +1,15 @@
+{
+  "name": "walletwallet-manager",
+  "version": "1.0.0",
+  "description": "Simple frontend + backend for managing WalletWallet passes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "dotenv": "^16.4.7",
+    "cors": "^2.8.5"
+  }
+}
