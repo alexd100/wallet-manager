@@ -127,8 +127,10 @@
           headers: authHeaders(),
           body: JSON.stringify({ name: fd.get('name'), username: fd.get('username'), password: fd.get('password') })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed');
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { data = { error: text }; }
+        if (!res.ok) throw new Error(data.error || text || 'Failed');
         msg.innerHTML = `<span class="success">Created ${data.name}</span>`;
         e.target.reset();
         loadHotels();
