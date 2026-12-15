@@ -11,6 +11,7 @@
     input { width: 100%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
     button { padding: 0.5rem 1rem; background: #111; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
     button.secondary { background: #444; }
+    button.danger { background: #c00; }
     .pass { border: 1px solid #ddd; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.5rem; }
     .error { color: #c00; }
     .success { color: #060; }
@@ -57,9 +58,54 @@
         const hotels = await res.json();
         const el = document.getElementById('hotelsList');
         if (!hotels.length) { el.innerHTML = '<p>No hotels yet.</p>'; return; }
-        el.innerHTML = hotels.map(h => `<div class="pass"><strong>${h.name}</strong><br>Username: ${h.username}</div>`).join('');
+        el.innerHTML = hotels.map(h => `
+          <div class="pass">
+            <strong>${h.name}</strong><br>
+            Username: ${h.username}
+            <div style="margin-top:0.5rem;">
+              <button class="secondary" onclick="editHotel('${h.id}', '${h.name.replace(/'/g, "\\'")}')">Edit</button>
+              <button class="danger" onclick="deleteHotel('${h.id}', '${h.name.replace(/'/g, "\\'")}')">Delete</button>
+            </div>
+          </div>
+        `).join('');
       } catch (e) {
         document.getElementById('hotelsList').innerHTML = `<span class="error">${e.message}</span>`;
+      }
+    }
+
+    async function editHotel(id, currentName) {
+      const name = prompt('New hotel name:', currentName);
+      if (name === null) return;
+      const password = prompt('New password (leave blank to keep current):');
+      const body = {};
+      if (name && name !== currentName) body.name = name;
+      if (password) body.password = password;
+      if (!Object.keys(body).length) return;
+
+      try {
+        const res = await fetch(`/api/hotels/${id}`, {
+          method: 'PUT',
+          headers: authHeaders(),
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        alert('Updated');
+        loadHotels();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function deleteHotel(id, name) {
+      if (!confirm(`Delete hotel "${name}" and all its passes?`)) return;
+      try {
+        const res = await fetch(`/api/hotels/${id}`, { method: 'DELETE', headers: authHeaders() });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        loadHotels();
+      } catch (err) {
+        alert(err.message);
       }
     }
 
