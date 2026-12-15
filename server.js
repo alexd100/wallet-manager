@@ -3,6 +3,19 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+
+// Secure password hashing
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, hash] = stored.split(':');
+  const verify = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(verify, 'hex'));
+}
 require('dotenv').config();
 
 const app = express();
@@ -75,8 +88,10 @@ function auth(req, res, next) {
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body;
   const hotels = loadHotels();
-  const hotel = hotels.find(h => h.username === username && h.password === password);
-  if (!hotel) return res.status(401).json({ error: 'Invalid username or password' });
+  const hotel = hotels.find(h => h.username === username);
+  if (!hotel || !verifyPassword(password, hotel.password)) {
+    return res.status(401).json({ error: 'Invalid username or password' });
+  }
 
   const token = crypto.randomBytes(24).toString('hex');
   sessions.set(token, hotel.id);
@@ -115,17 +130,35 @@ app.post('/api/hotels', adminAuth, (req, res) => {
     id: crypto.randomBytes(8).toString('hex'),
     name,
     username,
-    password
+    password: hashPassword(password)   // stored hashed
   };
   hotels.push(hotel);
   saveHotels(hotels);
   res.json({ id: hotel.id, name: hotel.name, username: hotel.username });
 });
 
-// List hotels (admin only)
-app.get('/api/hotels', adminAuth, (req, res) => {
-  const hotels = loadHotels().map(h => ({ id: h.id, name: h.name, username: h.username }));
-  res.json(hotels);
+// Delete hotel
+app.delete('/api/hotels/:id', adminAuth, (req, res) => {
+  const hotels = loadHotels().filter(h => h.id !== req.params.id);
+  saveHotels(hotels);
+  // Also remove their passes
+  const allPasses = loadAllPasses();
+  delete allPasses[req.params.id];
+  saveAllPasses(allPasses);
+  res.json({ success: true });
+});
+
+// Update hotel (name or password)
+app.put('/api/hotels/:id', adminAuth, (req, res) => {
+  const { name, password } = req.body;
+  const hotels = loadHotels();
+  const idx = hotels.findIndex(h => h.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Hotel not found' });
+
+  if (name) hotels[idx].name = name;
+  if (password) hotels[idx].password = hashPassword(password);
+  saveHotels(hotels);
+  res.json({ success: true, name: hotels[idx].name, username: hotels[idx].username });
 });
 
 // --- WalletWallet proxy ---
