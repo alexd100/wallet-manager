@@ -165,18 +165,27 @@
   </div>
 
   <script>
-    const $ = (sel) => document.querySelector(sel);
+    // Force hide main sections immediately
+    document.addEventListener('DOMContentLoaded', function() {
+      var app = document.getElementById('app');
+      var admin = document.getElementById('adminPanel');
+      if (app) app.style.display = 'none';
+      if (admin) admin.style.display = 'none';
+    });
+  </script>
     const $$ = (sel) => document.querySelectorAll(sel);
     let isAdmin = false;
 
     function showApp() {
-      $('#loginPanel').classList.add('hidden');
+      document.getElementById('loginPanel').style.display = 'none';
       if (isAdmin) {
-        $('#adminPanel').classList.remove('hidden');
+        document.getElementById('adminPanel').style.display = 'block';
+        document.getElementById('app').style.display = 'none';
         loadHotels();
       } else {
-        $('#app').classList.remove('hidden');
-        $('#hotelName').textContent = hotelName || '';
+        document.getElementById('app').style.display = 'block';
+        document.getElementById('adminPanel').style.display = 'none';
+        document.getElementById('hotelName').textContent = hotelName || '';
         loadUsage();
         showTab('create');
       }
