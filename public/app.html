@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wallet Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; background: #fafafa; }
+    .panel { background: #fff; padding: 1.25rem; border-radius: 10px; border: 1px solid #eee; margin-bottom: 1rem; }
+    label { display: block; margin: 0.6rem 0 0.2rem; font-weight: 500; }
+    input, select { width: 100%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
+    button { padding: 0.5rem 1rem; background: #111; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    button.secondary { background: #444; }
+    button.danger { background: #c00; }
+    .pass { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem; background: #fff; }
+    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    .field-group { background: #f9f9f9; padding: 0.75rem; border-radius: 8px; margin: 0.5rem 0; }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+    .row > * { flex: 1; }
+    .error { color: #c00; }
+    .success { color: #060; }
+    nav { display: flex; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Wallet Manager</h1>
+  <div id="usage" class="panel">Loading…</div>
+  <nav>
+    <button onclick="showTab('create')" id="tabCreate">Create</button>
+    <button onclick="showTab('passes')" id="tabPasses" class="secondary">My Passes</button>
+    <span id="hotelName" style="margin-left:auto;font-weight:500;"></span>
+    <button class="secondary" onclick="logout()">Log out</button>
+  </nav>
+
+  <div id="createPanel" class="panel">
+    <h2>Create New Pass</h2>
+    <button type="button" class="secondary" onclick="loadHotelTemplate()">Load Hotel Template</button>
+    <form id="passForm" style="margin-top:1rem;">
+      <input type="hidden" name="serialNumber">
+      <label>Logo Text / Hotel Name</label>
+      <input name="logoText" required>
+      <label>Organization Name</label>
+      <input name="organizationName">
+      <div class="field-group">
+        <h4>Primary Fields</h4>
+        <div id="primaryFields"></div>
+        <button type="button" class="secondary" onclick="addField('primary')">+ Add</button>
+      </div>
+      <div class="field-group">
+        <h4>Header Fields</h4>
+        <div id="headerFields"></div>
+        <button type="button" class="secondary" onclick="addField('header')">+ Add</button>
+      </div>
+      <div class="field-group">
+        <h4>Secondary Fields</h4>
+        <div id="secondaryFields"></div>
+        <button type="button" class="secondary" onclick="addField('secondary')">+ Add</button>
+      </div>
+      <div class="field-group">
+        <h4>Back Fields</h4>
+        <div id="backFields"></div>
+        <button type="button" class="secondary" onclick="addField('back')">+ Add</button>
+      </div>
+      <label>Color</label>
+      <select name="colorPreset">
+        <option value="dark">Dark</option>
+        <option value="blue">Blue</option>
+        <option value="green">Green</option>
+        <option value="red">Red</option>
+        <option value="purple">Purple</option>
+        <option value="orange">Orange</option>
+      </select>
+      <label>Initial Notification</label>
+      <input name="notification">
+      <button type="submit" style="margin-top:1rem;" id="submitBtn">Create Pass</button>
+      <div id="formMsg"></div>
+    </form>
+  </div>
+
+  <div id="passesPanel" class="panel hidden">
+    <h2>My Passes</h2>
+    <div id="passesList"></div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('token');
+    const hotelName = localStorage.getItem('hotelName');
+    if (!token || localStorage.getItem('isAdmin') === 'true') {
+      window.location.href = '/';
+    }
+    document.getElementById('hotelName').textContent = hotelName || '';
+
+    function authHeaders() {
+      return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+    }
+    function logout() { localStorage.clear(); window.location.href = '/'; }
+
+    function showTab(tab) {
+      document.getElementById('createPanel').classList.toggle('hidden', tab !== 'create');
+      document.getElementById('passesPanel').classList.toggle('hidden', tab !== 'passes');
+      if (tab === 'passes') loadPasses();
+    }
+
+    function addField(type, data = {}) {
+      const div = document.createElement('div');
+      div.className = 'row';
+      div.innerHTML = `<input placeholder="Label" class="field-label" value="${data.label||''}"><input placeholder="Value" class="field-value" value="${data.value||''}"><button type="button" class="danger" onclick="this.parentElement.remove()">×</button>`;
+      document.getElementById(type + 'Fields').appendChild(div);
+    }
+    function getFields(type) {
+      const fields = [];
+      document.querySelectorAll('#' + type + 'Fields .row').forEach(row => {
+        const label = row.querySelector('.field-label').value.trim();
+        const value = row.querySelector('.field-value').value.trim();
+        if (value) fields.push(label ? { label, value } : { value });
+      });
+      return fields;
+    }
+    function clearFields() {
+      ['primary','header','secondary','back'].forEach(t => document.getElementById(t+'Fields').innerHTML = '');
+    }
+
+    function loadHotelTemplate() {
+      document.querySelector('[name="logoText"]').value = hotelName || 'Hotel';
+      document.querySelector('[name="organizationName"]').value = hotelName || 'Hotel';
+      document.querySelector('[name="colorPreset"]').value = 'blue';
+      document.querySelector('[name="notification"]').value = 'Welcome! Your room is ready';
+      clearFields();
+      addField('primary', { label: 'Guest', value: '' });
+      addField('primary', { label: 'Room', value: '' });
+      addField('header', { label: 'Check-in', value: '' });
+      addField('header', { label: 'Check-out', value: '' });
+      addField('secondary', { label: 'Room Type', value: '' });
+      addField('back', { label: 'WiFi Network', value: '' });
+      addField('back', { label: 'WiFi Password', value: '' });
+      addField('back', { label: 'Reception', value: '' });
+      addField('back', { label: 'Breakfast', value: '7:00 – 10:30' });
+      addField('back', { label: 'Checkout Time', value: '11:00' });
+    }
+
+    async function loadUsage() {
+      try {
+        const res = await fetch('/api/usage', { headers: authHeaders() });
+        const data = await res.json();
+        document.getElementById('usage').innerHTML = `Plan: <strong>${data.plan}</strong> · Used: ${data.count}/${data.limit}`;
+      } catch (e) {
+        document.getElementById('usage').innerHTML = `<span class="error">${e.message}</span>`;
+      }
+    }
+
+    async function loadPasses() {
+      const res = await fetch('/api/passes', { headers: authHeaders() });
+      const passes = await res.json();
+      const el = document.getElementById('passesList');
+      if (!passes.length) { el.innerHTML = '<p>No passes yet.</p>'; return; }
+      el.innerHTML = passes.map(p => `
+        <div class="pass">
+          <strong>${p.payload?.logoText || 'Untitled'}</strong>
+          <div class="actions">
+            ${p.shareUrl ? `<a href="${p.shareUrl}" target="_blank"><button class="secondary">Install Page</button></a>` : ''}
+            <button onclick="notifyPass('${p.serialNumber}')">Notify</button>
+            <button class="danger" onclick="deletePass('${p.serialNumber}')">Revoke</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('passForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        logoText: document.querySelector('[name="logoText"]').value,
+        organizationName: document.querySelector('[name="organizationName"]').value || undefined,
+        colorPreset: document.querySelector('[name="colorPreset"]').value,
+        notification: document.querySelector('[name="notification"]').value || undefined
+      };
+      const primary = getFields('primary');
+      const header = getFields('header');
+      const secondary = getFields('secondary');
+      const back = getFields('back');
+      if (primary.length) body.primaryFields = primary;
+      if (header.length) body.headerFields = header;
+      if (secondary.length) body.secondaryFields = secondary;
+      if (back.length) body.backFields = back;
+
+      const msg = document.getElementById('formMsg');
+      msg.innerHTML = 'Creating…';
+      try {
+        const res = await fetch('/api/passes', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        msg.innerHTML = '<span class="success">Created!</span>';
+        e.target.reset();
+        clearFields();
+        loadUsage();
+        showTab('passes');
+      } catch (err) {
+        msg.innerHTML = `<span class="error">${err.message}</span>`;
+      }
+    });
+
+    async function notifyPass(serial) {
+      const message = prompt('Notification message:');
+      if (!message) return;
+      await fetch(`/api/passes/${serial}/notify`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ message }) });
+      alert('Sent');
+      loadPasses();
+    }
+    async function deletePass(serial) {
+      if (!confirm('Revoke?')) return;
+      await fetch(`/api/passes/${serial}`, { method: 'DELETE', headers: authHeaders() });
+      loadPasses();
+    }
+
+    addField('primary');
+    loadUsage();
+  </script>
+</body>
+</html>
