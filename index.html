@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wallet Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #111; background: #fafafa; }
+    h1 { margin-bottom: 0.25rem; }
+    .usage { background: #fff; padding: 0.75rem 1rem; border-radius: 8px; margin: 1rem 0 1.5rem; border: 1px solid #eee; font-size: 0.95rem; }
+    nav { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+    nav button { padding: 0.5rem 1rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; color: #111; }
+    nav button.active { background: #111; color: #fff; border-color: #111; }
+    .panel { background: #fff; padding: 1.25rem; border-radius: 10px; border: 1px solid #eee; margin-bottom: 1.5rem; }
+    label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 500; font-size: 0.95rem; }
+    input, textarea, select { width: 100%; padding: 0.55rem; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+    textarea { min-height: 70px; resize: vertical; }
+    button { padding: 0.55rem 1rem; background: #111; color: #fff; border: none; border-radius: 6px; cursor: pointer; font: inherit; }
+    button.secondary { background: #444; color: #fff; }
+    button.danger { background: #c00; color: #fff; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .pass { border: 1px solid #ddd; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; background: #fff; }
+    .pass h3 { margin: 0 0 0.35rem; }
+    .meta { color: #666; font-size: 0.9rem; margin-bottom: 0.75rem; }
+    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .error { color: #c00; margin: 0.5rem 0; }
+    .success { color: #060; margin: 0.5rem 0; }
+    .field-group { background: #f9f9f9; padding: 0.75rem; border-radius: 8px; margin: 0.5rem 0 1rem; }
+    .field-group h4 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+    .row > * { flex: 1; }
+    .hidden { display: none; }
+    pre { background: #f5f5f5; padding: 0.75rem; border-radius: 6px; overflow: auto; font-size: 0.85rem; }
+    .template-bar { margin-bottom: 1rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <h1>Wallet Manager</h1>
+  <p>Create, edit, view, and send notifications for WalletWallet passes.</p>
+  <div class="usage" id="usage">Loading usage…</div>
+
+  <nav>
+    <button id="tabCreate" class="active" onclick="showTab('create')">Create New Pass</button>
+    <button id="tabPasses" onclick="showTab('passes')">My Passes</button>
+  </nav>
+
+  <!-- CREATE / EDIT FORM -->
+  <div id="createPanel" class="panel">
+    <h2 id="formTitle">Create New Pass</h2>
+
+    <div class="template-bar">
+      <button type="button" class="secondary" onclick="loadHotelTemplate()">Load Hotel Template</button>
+      <button type="button" class="secondary" onclick="saveAsTemplate()">Save Current as Template</button>
+      <button type="button" class="secondary" onclick="loadSavedTemplate()">Load Saved Template</button>
+    </div>
+
+    <form id="passForm">
+      <input type="hidden" name="serialNumber">
+
+      <label>Logo Text / Name (e.g. Hotel Name)</label>
+      <input name="logoText" placeholder="e.g. Seaside Hotel" required>
+
+      <label>Organization Name (shown on notifications)</label>
+      <input name="organizationName" placeholder="Seaside Hotel">
+
+      <label>Description (accessibility, not shown)</label>
+      <input name="description" placeholder="Guest pass">
+
+      <div class="field-group">
+        <h4>Primary Fields (main content)</h4>
+        <div id="primaryFields"></div>
+        <button type="button" class="secondary" onclick="addField('primary')">+ Add primary field</button>
+      </div>
+
+      <div class="field-group">
+        <h4>Header Fields (top-right)</h4>
+        <div id="headerFields"></div>
+        <button type="button" class="secondary" onclick="addField('header')">+ Add header field</button>
+      </div>
+
+      <div class="field-group">
+        <h4>Secondary Fields</h4>
+        <div id="secondaryFields"></div>
+        <button type="button" class="secondary" onclick="addField('secondary')">+ Add secondary field</button>
+      </div>
+
+      <div class="field-group">
+        <h4>Back Fields (shown on the back of the pass)</h4>
+        <div id="backFields"></div>
+        <button type="button" class="secondary" onclick="addField('back')">+ Add back field</button>
+      </div>
+
+      <label>Barcode Value (optional)</label>
+      <input name="barcodeValue" placeholder="e.g. ROOM-204">
+
+      <label>Barcode Format</label>
+      <select name="barcodeFormat">
+        <option value="QR">QR</option>
+        <option value="PDF417">PDF417</option>
+        <option value="Aztec">Aztec</option>
+        <option value="Code128">Code128</option>
+      </select>
+
+      <label>Barcode Alt Text (optional)</label>
+      <input name="barcodeAltText" placeholder="Text under the barcode">
+
+      <label>Color Preset</label>
+      <select name="colorPreset">
+        <option value="dark">Dark</option>
+        <option value="blue">Blue</option>
+        <option value="green">Green</option>
+        <option value="red">Red</option>
+        <option value="purple">Purple</option>
+        <option value="orange">Orange</option>
+      </select>
+
+      <label>Expiration (days from now, optional)</label>
+      <input name="expirationDays" type="number" min="1" max="3650" placeholder="e.g. 7">
+
+      <label>Initial Notification (optional)</label>
+      <input name="notification" placeholder="Welcome to the hotel">
+
+      <label>Sharing prohibited (hide share button)</label>
+      <select name="sharingProhibited">
+        <option value="true">Yes (recommended)</option>
+        <option value="false">No</option>
+      </select>
+
+      <div style="margin-top: 1rem;">
+        <button type="submit" id="submitBtn">Create Pass</button>
+        <button type="button" class="secondary" onclick="resetForm()" id="cancelBtn" style="display:none;">Cancel Edit</button>
+      </div>
+      <div id="formMsg"></div>
+    </form>
+  </div>
+
+  <!-- PASSES LIST -->
+  <div id="passesPanel" class="panel hidden">
+    <h2>My Passes</h2>
+    <div id="passesList">Loading…</div>
+  </div>
+
+  <!-- VIEW -->
+  <div id="viewPanel" class="panel hidden">
+    <h2>Pass Details</h2>
+    <div id="viewContent"></div>
+    <button onclick="showTab('passes')" class="secondary">Back to list</button>
+  </div>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    function showTab(tab) {
+      $('#createPanel').classList.toggle('hidden', tab !== 'create');
+      $('#passesPanel').classList.toggle('hidden', tab !== 'passes');
+      $('#viewPanel').classList.toggle('hidden', tab !== 'view');
+      $('#tabCreate').classList.toggle('active', tab === 'create');
+      $('#tabPasses').classList.toggle('active', tab === 'passes');
+      if (tab === 'passes') loadPasses();
+    }
+
+    function addField(type, data = {}) {
+      const container = $(`#${type}Fields`);
+      const div = document.createElement('div');
+      div.className = 'row';
+      div.innerHTML = `
+        <input placeholder="Label" class="field-label" value="${data.label || ''}">
+        <input placeholder="Value" class="field-value" value="${data.value || ''}">
+        <input placeholder="Change message (optional)" class="field-change" value="${data.changeMessage || ''}">
+        <button type="button" class="danger" onclick="this.parentElement.remove()">×</button>
+      `;
+      container.appendChild(div);
+    }
+
+    function clearFields() {
+      ['primary', 'header', 'secondary', 'back'].forEach(t => $(`#${t}Fields`).innerHTML = '');
+    }
+
+    function getFields(type) {
+      const fields = [];
+      $$(`#${type}Fields .row`).forEach(row => {
+        const label = row.querySelector('.field-label').value.trim();
+        const value = row.querySelector('.field-value').value.trim();
+        const changeMessage = row.querySelector('.field-change').value.trim();
+        if (value) {
+          const f = { value };
+          if (label) f.label = label;
+          if (changeMessage) f.changeMessage = changeMessage;
+          fields.push(f);
+        }
+      });
+      return fields;
+    }
+
+    function resetForm() {
+      $('#passForm').reset();
+      clearFields();
+      addField('primary');
+      $('#formTitle').textContent = 'Create New Pass';
+      $('#submitBtn').textContent = 'Create Pass';
+      $('#cancelBtn').style.display = 'none';
+      $('input[name="serialNumber"]').value = '';
+      $('#formMsg').innerHTML = '';
+    }
+
+    function loadHotelTemplate() {
+      resetForm();
+      $('input[name="logoText"]').value = 'Seaside Hotel';
+      $('input[name="organizationName"]').value = 'Seaside Hotel';
+      $('input[name="description"]').value = 'Guest room pass';
+      $('select[name="colorPreset"]').value = 'blue';
+      $('input[name="notification"]').value = 'Welcome! Your room is ready';
+
+      clearFields();
+      // Primary
+      addField('primary', { label: 'Guest', value: '' });
+      addField('primary', { label: 'Room', value: '' });
+
+      // Header
+      addField('header', { label: 'Check-in', value: '' });
+      addField('header', { label: 'Check-out', value: '' });
+
+      // Secondary
+      addField('secondary', { label: 'Room Type', value: '' });
+      addField('secondary', { label: 'Booking Ref', value: '' });
+
+      // Back
+      addField('back', { label: 'WiFi Network', value: '' });
+      addField('back', { label: 'WiFi Password', value: '' });
+      addField('back', { label: 'Reception', value: '' });
+      addField('back', { label: 'Breakfast', value: '7:00 – 10:30' });
+      addField('back', { label: 'Checkout Time', value: '11:00' });
+      addField('back', { label: 'Hotel Address', value: '' });
+      addField('back', { label: 'Notes', value: '' });
+
+      $('#formMsg').innerHTML = '<span class="success">Hotel template loaded. Fill in guest name, room, dates, WiFi, etc.</span>';
+    }
+
+    function saveAsTemplate() {
+      const body = collectFormData();
+      localStorage.setItem('walletTemplate', JSON.stringify(body));
+      alert('Template saved! You can load it next time with “Load Saved Template”.');
+    }
+
+    function loadSavedTemplate() {
+      const raw = localStorage.getItem('walletTemplate');
+      if (!raw) return alert('No saved template yet. Create one and click “Save Current as Template”.');
+      const data = JSON.parse(raw);
+      resetForm();
+      $('input[name="logoText"]').value = data.logoText || '';
+      $('input[name="organizationName"]').value = data.organizationName || '';
+      $('input[name="description"]').value = data.description || '';
+      $('select[name="colorPreset"]').value = data.colorPreset || 'dark';
+      $('input[name="notification"]').value = data.notification || '';
+      $('select[name="sharingProhibited"]').value = data.sharingProhibited === false ? 'false' : 'true';
+
+      clearFields();
+      (data.primaryFields || []).forEach(f => addField('primary', f));
+      (data.headerFields || []).forEach(f => addField('header', f));
+      (data.secondaryFields || []).forEach(f => addField('secondary', f));
+      (data.backFields || []).forEach(f => addField('back', f));
+      if (!(data.primaryFields || []).length) addField('primary');
+
+      $('#formMsg').innerHTML = '<span class="success">Saved template loaded.</span>';
+    }
+
+    async function loadUsage() {
+      try {
+        const res = await fetch('/api/usage');
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        $('#usage').innerHTML = `Plan: <strong>${data.plan}</strong> · Used: ${data.count} / ${data.limit} · Remaining: ${data.remaining} · Resets: ${data.resetDate}`;
+      } catch (e) {
+        $('#usage').innerHTML = `<span class="error">Usage error: ${e.message}</span>`;
+      }
+    }
+
+    async function loadPasses() {
+      const res = await fetch('/api/passes');
+      const passes = await res.json();
+      const container = $('#passesList');
+      if (!passes.length) {
+        container.innerHTML = '<p>No passes yet. Create one first.</p>';
+        return;
+      }
+      container.innerHTML = passes.map(p => `
+        <div class="pass">
+          <h3>${p.payload?.logoText || 'Untitled'}</h3>
+          <div class="meta">
+            Serial: ${p.serialNumber}<br>
+            Created: ${new Date(p.createdAt).toLocaleString()} · Updated: ${new Date(p.lastUpdated).toLocaleString()}
+            ${p.notification ? `<br>Last notification: ${p.notification}` : ''}
+          </div>
+          <div class="actions">
+            <button onclick="viewPass('${p.serialNumber}')">View</button>
+            <button onclick="editPass('${p.serialNumber}')" class="secondary">Edit</button>
+            <button onclick="notifyPass('${p.serialNumber}')">Send Notification</button>
+            ${p.shareUrl ? `<a href="${p.shareUrl}" target="_blank"><button class="secondary">Install Page</button></a>` : ''}
+            <button class="danger" onclick="deletePass('${p.serialNumber}')">Revoke</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function collectFormData() {
+      const fd = new FormData($('#passForm'));
+      const body = {
+        logoText: fd.get('logoText'),
+        organizationName: fd.get('organizationName') || undefined,
+        description: fd.get('description') || undefined,
+        colorPreset: fd.get('colorPreset'),
+        barcodeValue: fd.get('barcodeValue') || undefined,
+        barcodeFormat: fd.get('barcodeValue') ? fd.get('barcodeFormat') : undefined,
+        barcodeAltText: fd.get('barcodeAltText') || undefined,
+        expirationDays: fd.get('expirationDays') ? Number(fd.get('expirationDays')) : undefined,
+        notification: fd.get('notification') || undefined,
+        sharingProhibited: fd.get('sharingProhibited') === 'true'
+      };
+      const primary = getFields('primary');
+      const header = getFields('header');
+      const secondary = getFields('secondary');
+      const back = getFields('back');
+      if (primary.length) body.primaryFields = primary;
+      if (header.length) body.headerFields = header;
+      if (secondary.length) body.secondaryFields = secondary;
+      if (back.length) body.backFields = back;
+      return body;
+    }
+
+    $('#passForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const serial = $('input[name="serialNumber"]').value;
+      const body = collectFormData();
+      const msg = $('#formMsg');
+      msg.innerHTML = serial ? 'Updating…' : 'Creating…';
+
+      try {
+        const url = serial ? `/api/passes/${serial}` : '/api/passes';
+        const method = serial ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        msg.innerHTML = `<span class="success">${serial ? 'Updated' : 'Created'}! ${data.serialNumber || serial}</span>`;
+        resetForm();
+        loadUsage();
+        if (!serial) showTab('passes');
+      } catch (err) {
+        msg.innerHTML = `<span class="error">${err.message}</span>`;
+      }
+    });
+
+    async function viewPass(serial) {
+      const res = await fetch('/api/passes');
+      const passes = await res.json();
+      const p = passes.find(x => x.serialNumber === serial);
+      if (!p) return alert('Not found');
+      $('#viewContent').innerHTML = `
+        <h3>${p.payload?.logoText || 'Untitled'}</h3>
+        <p><strong>Serial:</strong> ${p.serialNumber}</p>
+        <p><strong>Share / Install:</strong> ${p.shareUrl ? `<a href="${p.shareUrl}" target="_blank">${p.shareUrl}</a>` : '—'}</p>
+        <p><strong>Google Save:</strong> ${p.googleSaveUrl ? `<a href="${p.googleSaveUrl}" target="_blank">Open</a>` : '—'}</p>
+        <p><strong>Last notification:</strong> ${p.notification || '—'}</p>
+        <h4>Stored payload</h4>
+        <pre>${JSON.stringify(p.payload, null, 2)}</pre>
+      `;
+      showTab('view');
+    }
+
+    async function editPass(serial) {
+      const res = await fetch('/api/passes');
+      const passes = await res.json();
+      const p = passes.find(x => x.serialNumber === serial);
+      if (!p) return alert('Not found');
+
+      resetForm();
+      const payload = p.payload || {};
+      $('input[name="serialNumber"]').value = serial;
+      $('input[name="logoText"]').value = payload.logoText || '';
+      $('input[name="organizationName"]').value = payload.organizationName || '';
+      $('input[name="description"]').value = payload.description || '';
+      $('input[name="barcodeValue"]').value = payload.barcodeValue || '';
+      $('select[name="barcodeFormat"]').value = payload.barcodeFormat || 'QR';
+      $('input[name="barcodeAltText"]').value = payload.barcodeAltText || '';
+      $('select[name="colorPreset"]').value = payload.colorPreset || 'dark';
+      $('input[name="expirationDays"]').value = payload.expirationDays || '';
+      $('input[name="notification"]').value = payload.notification || '';
+      $('select[name="sharingProhibited"]').value = payload.sharingProhibited === false ? 'false' : 'true';
+
+      clearFields();
+      (payload.primaryFields || []).forEach(f => addField('primary', f));
+      (payload.headerFields || []).forEach(f => addField('header', f));
+      (payload.secondaryFields || []).forEach(f => addField('secondary', f));
+      (payload.backFields || []).forEach(f => addField('back', f));
+      if (!(payload.primaryFields || []).length) addField('primary');
+
+      $('#formTitle').textContent = 'Edit Pass';
+      $('#submitBtn').textContent = 'Update Pass';
+      $('#cancelBtn').style.display = 'inline-block';
+      showTab('create');
+    }
+
+    async function notifyPass(serial) {
+      const message = prompt('Notification message (appears on lock screen):');
+      if (!message) return;
+      try {
+        const res = await fetch(`/api/passes/${serial}/notify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        alert('Notification sent');
+        loadPasses();
+      } catch (err) {
+        alert('Error: ' + err.message);
+      }
+    }
+
+    async function deletePass(serial) {
+      if (!confirm('Revoke this pass? It will be invalidated on devices.')) return;
+      try {
+        const res = await fetch(`/api/passes/${serial}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        loadPasses();
+        loadUsage();
+      } catch (err) {
+        alert('Error: ' + err.message);
+      }
+    }
+
+    // Init
+    addField('primary');
+    loadUsage();
+    showTab('create');
+  </script>
+</body>
+</html>
