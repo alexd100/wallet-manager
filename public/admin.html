@@ -55,7 +55,14 @@
     async function loadHotels() {
       try {
         const res = await fetch('/api/hotels', { headers: authHeaders() });
-        const hotels = await res.json();
+        const text = await res.text();
+        let hotels;
+        try {
+          hotels = JSON.parse(text);
+        } catch {
+          throw new Error('Server returned an error page. Make sure the latest server.js is deployed.');
+        }
+        if (!res.ok) throw new Error(hotels.error || 'Failed to load hotels');
         const el = document.getElementById('hotelsList');
         if (!hotels.length) { el.innerHTML = '<p>No hotels yet.</p>'; return; }
         el.innerHTML = hotels.map(h => `
@@ -63,8 +70,8 @@
             <strong>${h.name}</strong><br>
             Username: ${h.username}
             <div style="margin-top:0.5rem;">
-              <button class="secondary" onclick="editHotel('${h.id}', '${h.name.replace(/'/g, "\\'")}')">Edit</button>
-              <button class="danger" onclick="deleteHotel('${h.id}', '${h.name.replace(/'/g, "\\'")}')">Delete</button>
+              <button class="secondary" onclick="editHotel('${h.id}', '${(h.name || '').replace(/'/g, "\\'")}')">Edit</button>
+              <button class="danger" onclick="deleteHotel('${h.id}', '${(h.name || '').replace(/'/g, "\\'")}')">Delete</button>
             </div>
           </div>
         `).join('');
