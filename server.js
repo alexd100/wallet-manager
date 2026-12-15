@@ -74,7 +74,24 @@ function saveHotelPasses(hotelId, passes) {
 }
 
 // --- Auth ---
-const sessions = new Map(); // token -> hotelId
+// Persist sessions to disk so they survive restarts
+const SESSIONS_FILE = path.join(__dirname, 'sessions.json');
+
+function loadSessions() {
+  try {
+    const data = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
+    return new Map(Object.entries(data));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveSessions() {
+  const obj = Object.fromEntries(sessions);
+  fs.writeFileSync(SESSIONS_FILE, JSON.stringify(obj));
+}
+
+const sessions = loadSessions();
 
 function auth(req, res, next) {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
@@ -95,6 +112,7 @@ app.post('/api/login', (req, res) => {
 
   const token = crypto.randomBytes(24).toString('hex');
   sessions.set(token, hotel.id);
+  saveSessions();
   res.json({ token, hotelName: hotel.name, hotelId: hotel.id });
 });
 
@@ -107,6 +125,7 @@ app.post('/api/admin/login', (req, res) => {
   if (username === ADMIN_USER && password === ADMIN_PASS) {
     const token = 'admin-' + crypto.randomBytes(16).toString('hex');
     sessions.set(token, 'admin');
+    saveSessions();
     return res.json({ token, role: 'admin' });
   }
   res.status(401).json({ error: 'Invalid admin credentials' });
