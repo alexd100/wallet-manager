@@ -18,6 +18,11 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Explicitly serve the main page
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
 function loadPasses() {
   try {
     return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
