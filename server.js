@@ -2,13 +2,15 @@ const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const WW_API_KEY = process.env.WW_API_KEY;
 const WW_BASE = 'https://api.walletwallet.dev';
-const DATA_FILE = path.join(__dirname, 'passes.json');
+const HOTELS_FILE = path.join(__dirname, 'hotels.json');
+const PASSES_FILE = path.join(__dirname, 'passes.json');
 
 if (!WW_API_KEY || WW_API_KEY.includes('your_key')) {
   console.warn('WARNING: Set WW_API_KEY in .env file');
@@ -18,23 +20,95 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Explicitly serve the main page
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-function loadPasses() {
+// --- Data helpers ---
+function loadHotels() {
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    return JSON.parse(fs.readFileSync(HOTELS_FILE, 'utf8'));
   } catch {
     return [];
   }
 }
 
-function savePasses(passes) {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(passes, null, 2));
+function saveHotels(hotels) {
+  fs.writeFileSync(HOTELS_FILE, JSON.stringify(hotels, null, 2));
 }
 
+function loadAllPasses() {
+  try {
+    return JSON.parse(fs.readFileSync(PASSES_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function saveAllPasses(data) {
+  fs.writeFileSync(PASSES_FILE, JSON.stringify(data, null, 2));
+}
+
+function getHotelPasses(hotelId) {
+  const all = loadAllPasses();
+  return all[hotelId] || [];
+}
+
+function saveHotelPasses(hotelId, passes) {
+  const all = loadAllPasses();
+  all[hotelId] = passes;
+  saveAllPasses(all);
+}
+
+// --- Auth ---
+const sessions = new Map(); // token -> hotelId
+
+function auth(req, res, next) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  const hotelId = sessions.get(token);
+  if (!hotelId) return res.status(401).json({ error: 'Not logged in' });
+  req.hotelId = hotelId;
+  next();
+}
+
+// Login
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body;
+  const hotels = loadHotels();
+  const hotel = hotels.find(h => h.username === username && h.password === password);
+  if (!hotel) return res.status(401).json({ error: 'Invalid username or password' });
+
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, hotel.id);
+  res.json({ token, hotelName: hotel.name, hotelId: hotel.id });
+});
+
+// Create hotel (admin-only for now – you can protect this later)
+app.post('/api/hotels', (req, res) => {
+  const { name, username, password } = req.body;
+  if (!name || !username || !password) return res.status(400).json({ error: 'name, username, password required' });
+
+  const hotels = loadHotels();
+  if (hotels.some(h => h.username === username)) return res.status(400).json({ error: 'Username already exists' });
+
+  const hotel = {
+    id: crypto.randomBytes(8).toString('hex'),
+    name,
+    username,
+    password
+  };
+  hotels.push(hotel);
+  saveHotels(hotels);
+  res.json({ id: hotel.id, name: hotel.name, username: hotel.username });
+});
+
+// List hotels (for your own admin use)
+app.get('/api/hotels', (req, res) => {
+  const hotels = loadHotels().map(h => ({ id: h.id, name: h.name, username: h.username }));
+  res.json(hotels);
+});
+
+// --- WalletWallet proxy ---
 async function wwRequest(method, endpoint, body = null) {
   const options = {
     method,
@@ -48,25 +122,19 @@ async function wwRequest(method, endpoint, body = null) {
   const res = await fetch(`${WW_BASE}${endpoint}`, options);
   const text = await res.text();
   let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = { raw: text };
-  }
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
 
-  if (!res.ok) {
-    throw new Error(data.error || text || `HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error(data.error || text || `HTTP ${res.status}`);
   return data;
 }
 
-// List locally tracked passes
-app.get('/api/passes', (req, res) => {
-  res.json(loadPasses());
+// List passes for logged-in hotel
+app.get('/api/passes', auth, (req, res) => {
+  res.json(getHotelPasses(req.hotelId));
 });
 
 // Create pass
-app.post('/api/passes', async (req, res) => {
+app.post('/api/passes', auth, async (req, res) => {
   try {
     const payload = req.body;
     const result = await wwRequest('POST', '/api/passes', payload);
@@ -81,9 +149,9 @@ app.post('/api/passes', async (req, res) => {
       notification: payload.notification || null
     };
 
-    const passes = loadPasses();
+    const passes = getHotelPasses(req.hotelId);
     passes.unshift(pass);
-    savePasses(passes);
+    saveHotelPasses(req.hotelId, passes);
 
     res.json(pass);
   } catch (err) {
@@ -92,22 +160,20 @@ app.post('/api/passes', async (req, res) => {
 });
 
 // Update pass
-app.put('/api/passes/:serial', async (req, res) => {
+app.put('/api/passes/:serial', auth, async (req, res) => {
   try {
     const { serial } = req.params;
     const payload = req.body;
 
     await wwRequest('PUT', `/api/passes/${serial}`, payload);
 
-    const passes = loadPasses();
+    const passes = getHotelPasses(req.hotelId);
     const idx = passes.findIndex(p => p.serialNumber === serial);
     if (idx >= 0) {
       passes[idx].payload = { ...passes[idx].payload, ...payload };
       passes[idx].lastUpdated = new Date().toISOString();
-      if (payload.notification !== undefined) {
-        passes[idx].notification = payload.notification;
-      }
-      savePasses(passes);
+      if (payload.notification !== undefined) passes[idx].notification = payload.notification;
+      saveHotelPasses(req.hotelId, passes);
     }
 
     res.json({ success: true, serialNumber: serial });
@@ -116,14 +182,14 @@ app.put('/api/passes/:serial', async (req, res) => {
   }
 });
 
-// Send notification
-app.post('/api/passes/:serial/notify', async (req, res) => {
+// Notify
+app.post('/api/passes/:serial/notify', auth, async (req, res) => {
   try {
     const { serial } = req.params;
     const { message } = req.body;
     if (!message) return res.status(400).json({ error: 'message required' });
 
-    const passes = loadPasses();
+    const passes = getHotelPasses(req.hotelId);
     const existing = passes.find(p => p.serialNumber === serial);
     const payload = { ...(existing?.payload || {}), notification: message };
 
@@ -133,7 +199,7 @@ app.post('/api/passes/:serial/notify', async (req, res) => {
       existing.payload = payload;
       existing.notification = message;
       existing.lastUpdated = new Date().toISOString();
-      savePasses(passes);
+      saveHotelPasses(req.hotelId, passes);
     }
 
     res.json({ success: true, message });
@@ -142,14 +208,14 @@ app.post('/api/passes/:serial/notify', async (req, res) => {
   }
 });
 
-// Revoke / delete pass
-app.delete('/api/passes/:serial', async (req, res) => {
+// Delete
+app.delete('/api/passes/:serial', auth, async (req, res) => {
   try {
     const { serial } = req.params;
     await wwRequest('DELETE', `/api/passes/${serial}`);
 
-    const passes = loadPasses().filter(p => p.serialNumber !== serial);
-    savePasses(passes);
+    const passes = getHotelPasses(req.hotelId).filter(p => p.serialNumber !== serial);
+    saveHotelPasses(req.hotelId, passes);
 
     res.json({ success: true });
   } catch (err) {
@@ -157,8 +223,8 @@ app.delete('/api/passes/:serial', async (req, res) => {
   }
 });
 
-// Usage stats
-app.get('/api/usage', async (req, res) => {
+// Usage (shared for now)
+app.get('/api/usage', auth, async (req, res) => {
   try {
     const data = await wwRequest('GET', '/api/auth/usage');
     res.json(data);
@@ -169,5 +235,5 @@ app.get('/api/usage', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Wallet manager running at http://localhost:${PORT}`);
-  console.log(`API key loaded: ${WW_API_KEY ? 'yes' : 'NO - set WW_API_KEY in .env'}`);
+  console.log(`API key loaded: ${WW_API_KEY ? 'yes' : 'NO'}`);
 });
