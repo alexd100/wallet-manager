@@ -39,7 +39,7 @@
 <body>
   <!-- LOGIN -->
   <div id="loginPanel" class="panel">
-    <h2>Hotel Login</h2>
+    <h2>Login</h2>
     <form id="loginForm">
       <label>Username</label>
       <input name="username" required>
@@ -48,10 +48,26 @@
       <button type="submit" style="margin-top:1rem;">Log in</button>
       <div id="loginMsg"></div>
     </form>
+    <p style="margin-top:1rem;font-size:0.9rem;color:#666;">Hotel staff use their hotel login.<br>Admin uses the admin account.</p>
   </div>
 
-  <!-- MAIN APP (hidden until login) -->
-  <div id="app" class="hidden">
+  <!-- ADMIN PANEL -->
+  <div id="adminPanel" class="panel hidden">
+    <h2>Admin – Hotels</h2>
+    <form id="createHotelForm">
+      <label>Hotel Name</label>
+      <input name="name" required placeholder="Seaside Hotel">
+      <label>Username</label>
+      <input name="username" required placeholder="seaside">
+      <label>Password</label>
+      <input name="password" required placeholder="welcome123">
+      <button type="submit" style="margin-top:0.5rem;">Create Hotel</button>
+      <div id="createHotelMsg"></div>
+    </form>
+    <h3 style="margin-top:1.5rem;">Existing Hotels</h3>
+    <div id="hotelsList">Loading…</div>
+    <button class="secondary" onclick="logout()" style="margin-top:1rem;">Log out</button>
+  </div>
     <h1>Wallet Manager</h1>
     <div class="usage" id="usage">Loading usage…</div>
 
@@ -151,48 +167,122 @@
   <script>
     const $ = (sel) => document.querySelector(sel);
     const $$ = (sel) => document.querySelectorAll(sel);
-    let token = localStorage.getItem('token');
-    let hotelName = localStorage.getItem('hotelName');
-
-    function authHeaders() {
-      return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
-    }
+    let isAdmin = false;
 
     function showApp() {
       $('#loginPanel').classList.add('hidden');
-      $('#app').classList.remove('hidden');
-      $('#hotelName').textContent = hotelName || '';
-      loadUsage();
-      showTab('create');
+      if (isAdmin) {
+        $('#adminPanel').classList.remove('hidden');
+        loadHotels();
+      } else {
+        $('#app').classList.remove('hidden');
+        $('#hotelName').textContent = hotelName || '';
+        loadUsage();
+        showTab('create');
+      }
     }
 
     function logout() {
       localStorage.removeItem('token');
       localStorage.removeItem('hotelName');
+      localStorage.removeItem('isAdmin');
       token = null;
+      isAdmin = false;
       location.reload();
     }
 
-    if (token) showApp();
+    if (token) {
+      isAdmin = localStorage.getItem('isAdmin') === 'true';
+      showApp();
+    }
 
     $('#loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const username = fd.get('username');
+      const password = fd.get('password');
       const msg = $('#loginMsg');
       msg.innerHTML = 'Logging in…';
+
       try {
-        const res = await fetch('/api/login', {
+        // Try admin first
+        let res = await fetch('/api/admin/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: fd.get('username'), password: fd.get('password') })
+          body: JSON.stringify({ username, password })
         });
-        const data = await res.json();
+        let data = await res.json();
+
+        if (res.ok && data.role === 'admin') {
+          token = data.token;
+          isAdmin = true;
+          localStorage.setItem('token', token);
+          localStorage.setItem('isAdmin', 'true');
+          showApp();
+          return;
+        }
+
+        // Try hotel login
+        res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Login failed');
+
         token = data.token;
         hotelName = data.hotelName;
+        isAdmin = false;
         localStorage.setItem('token', token);
         localStorage.setItem('hotelName', hotelName);
+        localStorage.setItem('isAdmin', 'false');
         showApp();
+      } catch (err) {
+        msg.innerHTML = `<span class="error">${err.message}</span>`;
+      }
+    });
+
+    async function loadHotels() {
+      try {
+        const res = await fetch('/api/hotels', { headers: authHeaders() });
+        const hotels = await res.json();
+        const container = $('#hotelsList');
+        if (!hotels.length) {
+          container.innerHTML = '<p>No hotels yet.</p>';
+          return;
+        }
+        container.innerHTML = hotels.map(h => `
+          <div class="pass">
+            <strong>${h.name}</strong><br>
+            Username: ${h.username}
+          </div>
+        `).join('');
+      } catch (e) {
+        $('#hotelsList').innerHTML = `<span class="error">${e.message}</span>`;
+      }
+    }
+
+    $('#createHotelForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const msg = $('#createHotelMsg');
+      msg.innerHTML = 'Creating…';
+      try {
+        const res = await fetch('/api/hotels', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            name: fd.get('name'),
+            username: fd.get('username'),
+            password: fd.get('password')
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed');
+        msg.innerHTML = `<span class="success">Hotel "${data.name}" created.</span>`;
+        e.target.reset();
+        loadHotels();
       } catch (err) {
         msg.innerHTML = `<span class="error">${err.message}</span>`;
       }
