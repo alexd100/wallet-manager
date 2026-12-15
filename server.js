@@ -83,8 +83,28 @@ app.post('/api/login', (req, res) => {
   res.json({ token, hotelName: hotel.name, hotelId: hotel.id });
 });
 
-// Create hotel (admin-only for now – you can protect this later)
-app.post('/api/hotels', (req, res) => {
+// Simple admin auth (change the password in production)
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
+
+app.post('/api/admin/login', (req, res) => {
+  const { username, password } = req.body;
+  if (username === ADMIN_USER && password === ADMIN_PASS) {
+    const token = 'admin-' + crypto.randomBytes(16).toString('hex');
+    sessions.set(token, 'admin');
+    return res.json({ token, role: 'admin' });
+  }
+  res.status(401).json({ error: 'Invalid admin credentials' });
+});
+
+function adminAuth(req, res, next) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  if (sessions.get(token) !== 'admin') return res.status(401).json({ error: 'Admin only' });
+  next();
+}
+
+// Create hotel (admin only)
+app.post('/api/hotels', adminAuth, (req, res) => {
   const { name, username, password } = req.body;
   if (!name || !username || !password) return res.status(400).json({ error: 'name, username, password required' });
 
@@ -102,8 +122,8 @@ app.post('/api/hotels', (req, res) => {
   res.json({ id: hotel.id, name: hotel.name, username: hotel.username });
 });
 
-// List hotels (for your own admin use)
-app.get('/api/hotels', (req, res) => {
+// List hotels (admin only)
+app.get('/api/hotels', adminAuth, (req, res) => {
   const hotels = loadHotels().map(h => ({ id: h.id, name: h.name, username: h.username }));
   res.json(hotels);
 });
