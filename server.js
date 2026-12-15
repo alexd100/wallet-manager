@@ -37,6 +37,11 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// Simple health check (no auth)
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, time: new Date().toISOString() });
+});
+
 // --- Data helpers ---
 function loadHotels() {
   try {
@@ -136,6 +141,16 @@ function adminAuth(req, res, next) {
   if (sessions.get(token) !== 'admin') return res.status(401).json({ error: 'Admin only' });
   next();
 }
+
+// List hotels (admin only)
+app.get('/api/hotels', adminAuth, (req, res) => {
+  try {
+    const hotels = loadHotels().map(h => ({ id: h.id, name: h.name, username: h.username }));
+    res.json(hotels);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Create hotel (admin only)
 app.post('/api/hotels', adminAuth, (req, res) => {
